@@ -58,7 +58,10 @@ data class Day(
     val sunrise: LocalTime?, val sunset: LocalTime?, val uv: Double,
 )
 
-data class Forecast(val now: Now, val hours: List<Hour>, val days: List<Day>, val timezone: String) {
+/** Rain in one 15-minute step, for the rain alert. */
+data class Quarter(val time: LocalDateTime, val mm: Double)
+
+data class Forecast(val now: Now, val hours: List<Hour>, val days: List<Day>, val timezone: String, val quarters: List<Quarter> = emptyList()) {
     /** The place's own time zone, falling back to UTC for odd answers. */
     val zone: ZoneId get() = runCatching { ZoneId.of(timezone) }.getOrDefault(ZoneOffset.UTC)
 
@@ -127,6 +130,65 @@ object Rain {
     }
 
     private fun clock(t: LocalDateTime) = "%02d:00".format(t.hour)
+
+    /** Enough rain in 15 minutes to need a coat. */
+    const val QUARTER_MM = 0.1
+
+    /**
+     * Minutes until rain starts, when it's dry now and rain comes within [within] minutes; otherwise null.
+     * Used for the rain alert, so it stays quiet while it's already raining.
+     */
+    fun soon(quarters: List<Quarter>, at: LocalDateTime, within: Int = 60): Int? {
+        val now = quarters.lastOrNull { !it.time.isAfter(at) } ?: return null
+        if (now.mm >= QUARTER_MM) return null
+        val first = quarters.firstOrNull { it.time.isAfter(at) && it.mm >= QUARTER_MM } ?: return null
+        val minutes = java.time.Duration.between(at, first.time).toMinutes().toInt()
+        return if (minutes in 0..within) minutes else null
+    }
+
+    /** "Rain in about 30 minutes", rounded to five. */
+    fun soonWords(minutes: Int) = when {
+        minutes < 8 -> "Rain is about to start"
+        else -> "Rain in about ${(minutes + 2) / 5 * 5} minutes"
+    }
+}
+
+/** The words of the morning notification. */
+object Brief {
+    fun morning(place: String, f: Forecast, u: TempUnit, at: LocalDateTime): Pair<String, String> {
+        val day = f.today(at)
+        val title = if (day == null) "$place: ${Units.tempText(f.now.temp, u)}"
+        else "$place: ${Wmo.of(day.code).words}, ${Units.tempText(day.high, u)} / ${Units.tempText(day.low, u)}"
+        val left = f.next(24, at).takeWhile { it.time.toLocalDate() == at.toLocalDate() }
+        val rain = Rain.summary(left.ifEmpty { f.next(6, at) }, Wmo.of(f.now.code).sky.let { it == Sky.RAIN || it == Sky.DRIZZLE || it == Sky.STORM })
+        val uv = day?.uv?.takeIf { it >= 6 }?.let { " UV ${it.roundToInt()}, ${Units.uvWords(it).lowercase()}." } ?: ""
+        val body = "Now ${Units.tempText(f.now.temp, u)}, feels like ${Units.tempText(f.now.feels, u)}. $rain.$uv"
+        return title to body
+    }
+}
+
+/** A place shared as a geo: link, as maps and OhanCompass send them. */
+object Geo {
+    /** "geo:38.7,-9.1", "geo:38.7,-9.1?z=12", "geo:0,0?q=38.7,-9.1(Home)"; null without usable numbers. */
+    fun parse(uri: String): Place? {
+        if (!uri.startsWith("geo:", ignoreCase = true)) return null
+        val rest = java.net.URLDecoder.decode(uri.substring(4).replace("+", "%2B"), "UTF-8")
+        val path = rest.substringBefore('?').substringBefore(';')
+        val q = rest.substringAfter('?', "").split('&').firstOrNull { it.startsWith("q=") }?.removePrefix("q=")
+        val label = q?.substringAfter('(', "")?.substringBefore(')')?.trim()?.ifEmpty { null }
+        fun pair(s: String): Pair<Double, Double>? {
+            val parts = s.substringBefore('(').split(',').map { it.trim() }
+            if (parts.size < 2) return null
+            val lat = parts[0].toDoubleOrNull() ?: return null
+            val lon = parts[1].toDoubleOrNull() ?: return null
+            if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+            return lat to lon
+        }
+        val fromQ = q?.let(::pair)
+        val fromPath = pair(path)?.takeIf { it.first != 0.0 || it.second != 0.0 }
+        val (lat, lon) = fromQ ?: fromPath ?: return null
+        return Place(label ?: "Shared place", "%.4f, %.4f".format(java.util.Locale.ROOT, lat, lon), lat, lon)
+    }
 }
 
 /** A place to show weather for. */
@@ -165,7 +227,7 @@ object OpenMeteo {
     /** Always metric: the app converts, so changing units needs no new download. */
     fun forecastUrl(lat: Double, lon: Double) =
         "https://api.open-meteo.com/v1/forecast?latitude=${"%.4f".format(java.util.Locale.ROOT, lat)}&longitude=${"%.4f".format(java.util.Locale.ROOT, lon)}" +
-            "&current=$NOW&hourly=$HOURLY&daily=$DAILY&timezone=auto&forecast_days=8"
+            "&current=$NOW&hourly=$HOURLY&daily=$DAILY&minutely_15=precipitation&forecast_minutely_15=16&timezone=auto&forecast_days=8"
 
     fun airUrl(lat: Double, lon: Double) =
         "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${"%.4f".format(java.util.Locale.ROOT, lat)}&longitude=${"%.4f".format(java.util.Locale.ROOT, lon)}" +
@@ -214,7 +276,12 @@ object OpenMeteo {
                 clock("sunrise"), clock("sunset"), (d.list("uv_index_max").getOrNull(i) as? Double) ?: 0.0,
             )
         }
-        return Forecast(now, hours, days, j.str("timezone") ?: "")
+        val m = j.obj("minutely_15")
+        val quarters = m.list("time").indices.mapNotNull { i ->
+            val t = m.list("time")[i] as? String ?: return@mapNotNull null
+            Quarter(LocalDateTime.parse(t), (m.list("precipitation").getOrNull(i) as? Double) ?: return@mapNotNull null)
+        }
+        return Forecast(now, hours, days, j.str("timezone") ?: "", quarters)
     }
 
     fun parseSearch(text: String): List<Place> = Json.parse(text).list("results").mapNotNull { r ->

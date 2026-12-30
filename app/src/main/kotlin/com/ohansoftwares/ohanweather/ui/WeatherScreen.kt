@@ -1,5 +1,6 @@
 package com.ohansoftwares.ohanweather.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -82,7 +83,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
-fun WeatherScreen(model: Model, onLocate: () -> Unit) {
+fun WeatherScreen(model: Model, onLocate: () -> Unit, askNotify: ((Boolean) -> Unit) -> Unit) {
     var places by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
 
@@ -103,16 +104,51 @@ fun WeatherScreen(model: Model, onLocate: () -> Unit) {
                 }
             }
         }
+        model.visiting?.let { v ->
+            BackHandler { model.closeVisit() }
+            Box(Modifier.fillMaxSize().background(Black)) {
+                val f = v.forecast
+                if (f == null) Waiting(v, onRetry = { model.refresh(v) })
+                else Pull(v, onRefresh = { model.refresh(v) }) {
+                    Main(model, v, f, active = true, index = 0, onPlaces = {}, onSettings = {}, visit = Visit(model::closeVisit, model::saveVisit))
+                }
+            }
+        }
         Panel(places, onClose = { if (model.places.isNotEmpty()) places = false }, title = "Places") {
             PlacePicker(model, onLocate = { onLocate(); places = false }, onDone = { places = false })
         }
-        Panel(settings, onClose = { settings = false }, title = "Units") {
+        Panel(settings, onClose = { settings = false }, title = "Settings") {
             Caption("Temperature", Modifier.padding(start = 6.dp, bottom = 8.dp))
             Choice(listOf(TempUnit.C, TempUnit.F), model.temp, { if (it == TempUnit.C) "°C" else "°F" }, Modifier.fillMaxWidth()) { model.chooseTemp(it) }
             Spacer(Modifier.height(16.dp))
             Caption("Wind, distance and rain", Modifier.padding(start = 6.dp, bottom = 8.dp))
             Choice(listOf(SpeedUnit.KMH, SpeedUnit.MPH), model.speed, { if (it == SpeedUnit.KMH) "km/h · km · mm" else "mph · mi · in" }, Modifier.fillMaxWidth()) { model.chooseSpeed(it) }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(22.dp))
+            Caption("Notifications", Modifier.padding(start = 6.dp, bottom = 4.dp))
+            val who = model.alertsFor
+            Switch("Morning forecast", if (model.morning) "Every day at ${clockText(LocalTime.ofSecondOfDay(model.morningAt * 60L))}" else "The day ahead, once each morning", model.morning) { on ->
+                if (on) askNotify { ok -> if (ok) model.turnMorning(true) } else model.turnMorning(false)
+            }
+            if (model.morning) Row(Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pill("Earlier", dark = true) { model.moveMorning(-15) }
+                DotText(clockText(LocalTime.ofSecondOfDay(model.morningAt * 60L)), Modifier.weight(1f), size = 26.sp, align = TextAlign.Center)
+                Pill("Later", dark = true) { model.moveMorning(15) }
+            }
+            Switch("Rain alert", if (who != null) "When rain is about to start in $who" else "When rain is about to start where you are", model.rainAlert) { on ->
+                if (on) askNotify { ok -> if (ok) model.turnRainAlert(true) } else model.turnRainAlert(false)
+            }
+            if ((model.morning || model.rainAlert) && model.autostart == false) {
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().background(Raised, androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Say("Turn on Autostart", size = 15.sp, weight = 500)
+                        Say("HyperOS holds these back until OhanWeather may start by itself", size = 13.sp, color = Grey)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Pill("Open") { model.openAutostart() }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             Say("Forecasts and air quality come from Open-Meteo.com. Only the place's latitude and longitude are sent.", size = 13.sp, color = Faint)
             Spacer(Modifier.height(16.dp))
             Pill("Done", Modifier.fillMaxWidth()) { settings = false }
@@ -170,8 +206,22 @@ private fun Spinner(modifier: Modifier, spinning: Boolean, progress: Float) {
     }
 }
 
+/** What a shared place's page has instead of the usual buttons. */
+private class Visit(val close: () -> Unit, val save: () -> Unit)
+
 @Composable
-private fun Main(model: Model, c: City, f: Forecast, active: Boolean, index: Int, onPlaces: () -> Unit, onSettings: () -> Unit) {
+private fun Switch(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().press(title, sink = 0.98f) { onChange(!on) }.padding(start = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Say(title, size = 16.sp)
+            Say(detail, size = 13.sp, color = Grey)
+        }
+        Toggle(on, onChange = onChange)
+    }
+}
+
+@Composable
+private fun Main(model: Model, c: City, f: Forecast, active: Boolean, index: Int, onPlaces: () -> Unit, onSettings: () -> Unit, visit: Visit? = null) {
     val now = f.now
     val cond = Wmo.of(now.code)
     val t = model.temp
@@ -180,20 +230,27 @@ private fun Main(model: Model, c: City, f: Forecast, active: Boolean, index: Int
     val hours = f.next(24, clock)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).press("Places", sink = 0.97f, onClick = onPlaces).padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (c.place.mine) { Icon(Icons.PIN, size = 18.dp, color = Grey); Spacer(Modifier.width(6.dp)) }
-                Say(c.place.name, size = 20.sp, weight = 500, lines = 1)
+            if (visit != null) {
+                RoundButton(Icons.CLOSE, "Close", size = 44.dp, onClick = visit.close)
+                Spacer(Modifier.width(12.dp))
+                Say(c.place.name, Modifier.weight(1f), size = 20.sp, weight = 500, lines = 1)
+                Pill("Save place", onClick = visit.save)
+            } else {
+                Row(Modifier.weight(1f).press("Places", sink = 0.97f, onClick = onPlaces).padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (c.place.mine) { Icon(Icons.PIN, size = 18.dp, color = Grey); Spacer(Modifier.width(6.dp)) }
+                    Say(c.place.name, size = 20.sp, weight = 500, lines = 1)
+                }
+                RoundButton(Icons.PLUS, "Add a place", size = 44.dp, onClick = onPlaces)
+                Spacer(Modifier.width(8.dp))
+                RoundButton(Icons.SETTINGS, "Settings", size = 44.dp, onClick = onSettings)
             }
-            RoundButton(Icons.PLUS, "Add a place", size = 44.dp, onClick = onPlaces)
-            Spacer(Modifier.width(8.dp))
-            RoundButton(Icons.SETTINGS, "Units", size = 44.dp, onClick = onSettings)
         }
         val age = Age.words(c.fetchedAt, System.currentTimeMillis())
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             if (c.problem != null) { LiveDot(size = 6.dp); Spacer(Modifier.width(8.dp)) }
             val where = c.place.detail.takeIf { it.isNotBlank() }?.let { "$it · " } ?: ""
             Say(c.problem ?: "${where}Updated $age", Modifier.weight(1f), size = 13.sp, color = if (c.problem != null) Grey else Faint, lines = 1)
-            if (model.places.size > 1) PageDots(model, index)
+            if (model.places.size > 1 && visit == null) PageDots(model, index)
         }
 
         // Now

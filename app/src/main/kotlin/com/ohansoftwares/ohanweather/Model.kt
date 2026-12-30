@@ -28,8 +28,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Locale
 import kotlin.coroutines.resume
 
@@ -64,6 +62,18 @@ class Model(private val context: Context, private val scope: CoroutineScope, pri
     var temp by mutableStateOf(if (prefs.getString("temp", null) == "F") TempUnit.F else TempUnit.C)
         private set
     var speed by mutableStateOf(if (prefs.getString("speed", null) == "MPH") SpeedUnit.MPH else SpeedUnit.KMH)
+        private set
+
+    var morning by mutableStateOf(Store.morningOn(context))
+        private set
+    /** Minutes after midnight. */
+    var morningAt by mutableStateOf(Store.morningAt(context))
+        private set
+    var rainAlert by mutableStateOf(Store.rainOn(context))
+        private set
+
+    /** A place opened from a link (OhanCompass, a maps app), shown before you choose to save it. */
+    var visiting by mutableStateOf<City?>(null)
         private set
 
     var results by mutableStateOf<List<Place>>(emptyList())
@@ -103,6 +113,7 @@ class Model(private val context: Context, private val scope: CoroutineScope, pri
     private fun save() {
         if (demo) return
         prefs.edit().putString("places", Places.encode(places)).putInt("page", page).apply()
+        Widgets.update(context)
     }
 
     /** The city for a place, with its saved forecast loaded the first time it's asked for. */
@@ -126,7 +137,60 @@ class Model(private val context: Context, private val scope: CoroutineScope, pri
         if (c.forecast == null || c.stale) refresh(c)
     }
 
-    fun chooseTemp(u: TempUnit) { temp = u; prefs.edit().putString("temp", u.name).apply() }
+    fun chooseTemp(u: TempUnit) { temp = u; prefs.edit().putString("temp", u.name).apply(); Widgets.update(context) }
+
+    fun turnMorning(on: Boolean) { morning = on; prefs.edit().putBoolean("morning", on).apply(); Alerts.sync(context) }
+    fun moveMorning(by: Int) {
+        morningAt = ((morningAt + by) % 1440 + 1440) % 1440
+        prefs.edit().putInt("morningAt", morningAt).apply()
+        Alerts.sync(context)
+    }
+    /** HyperOS's Autostart switch for this app: false means alarms and refreshes are held back. */
+    var autostart by mutableStateOf(Hyper.autostart(context))
+        private set
+    fun recheck() { autostart = Hyper.autostart(context) }
+    fun openAutostart() = Hyper.openAutostart(context)
+
+    fun turnRainAlert(on: Boolean) { rainAlert = on; prefs.edit().putBoolean("rain", on).apply(); Alerts.sync(context) }
+
+    /** Who the alerts are for, in words. */
+    val alertsFor: String? get() = if (demo) places.firstOrNull()?.name else Store.alertPlace(context)?.name
+
+    /** Opens a shared place; if it's already saved, just goes to it. */
+    fun visit(p: Place) {
+        // The same place, or one within a few kilometres of it, is already saved: go there instead.
+        val at = places.indexOfFirst { Places.key(it) == Places.key(p) || (!(it.lat == 0.0 && it.lon == 0.0) && near(it, p)) }
+        if (at >= 0) { visiting = null; show(at); return }
+        val c = City(p)
+        visiting = c
+        refresh(c)
+        // A link with no name: ask the phone what the place is called.
+        if (p.name == "Shared place" && !demo) scope.launch {
+            withContext(Dispatchers.IO) { placeName(p.lat, p.lon) }?.let { n -> if (visiting === c) c.place = c.place.copy(name = n) }
+        }
+    }
+
+    private fun near(a: Place, b: Place): Boolean {
+        val r = FloatArray(1)
+        Location.distanceBetween(a.lat, a.lon, b.lat, b.lon, r)
+        return r[0] < 5_000
+    }
+
+    fun saveVisit() {
+        val c = visiting ?: return
+        visiting = null
+        add(c.place)
+    }
+
+    fun closeVisit() {
+        val c = visiting ?: return
+        visiting = null
+        // Not saved: forget its forecast too.
+        if (!demo && places.none { Places.key(it) == c.key }) {
+            File(dir, "${c.key}.json").delete(); File(dir, "${c.key}.air.json").delete()
+            prefs.edit().remove("at:${c.key}").apply()
+        }
+    }
     fun chooseSpeed(u: SpeedUnit) { speed = u; prefs.edit().putString("speed", u.name).apply() }
 
     /** Saves a place (or finds it if it's already saved) and shows it. */
@@ -183,6 +247,7 @@ class Model(private val context: Context, private val scope: CoroutineScope, pri
                     if (!demo) {
                         prefs.edit().putLong("at:${c.key}", c.fetchedAt).apply()
                         withContext(Dispatchers.IO) { runCatching { File(dir, "${c.key}.json").writeText(t) } }
+                        Widgets.update(context)
                     }
                 }
             }.onFailure { c.problem = if (c.forecast != null) "Offline. Showing the last forecast." else "No connection. Connect to the internet and pull to refresh." }
@@ -247,13 +312,5 @@ class Model(private val context: Context, private val scope: CoroutineScope, pri
         Geocoder(context, Locale.getDefault()).getFromLocation(lat, lon, 1)?.firstOrNull()?.let { it.locality ?: it.subAdminArea ?: it.adminArea }
     }.getOrNull()
 
-    private fun get(url: String): String {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 10_000; c.readTimeout = 15_000
-        c.setRequestProperty("User-Agent", "OhanWeather")
-        try {
-            if (c.responseCode != 200) error("HTTP ${c.responseCode}")
-            return c.inputStream.bufferedReader().use { it.readText() }
-        } finally { c.disconnect() }
-    }
+    private fun get(url: String): String = Store.get(url)
 }
