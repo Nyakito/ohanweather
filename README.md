@@ -3,6 +3,10 @@
 **The weather in big dots.** Now, the next 24 hours and the next 7 days, at a glance, for where you are and every city you care about. Rain as a dot chart, the sun on its arc, air quality, and a dot-matrix sky that moves with the weather. A home-screen widget, a morning forecast and a rain alert. No account and no ads.
 
 <p align="center">
+  <a href="https://github.com/Nyakito/ohanweather/releases/latest/download/OhanWeather.apk"><b>Download OhanWeather (APK)</b></a> · <a href="https://github.com/Nyakito/ohanweather/releases/latest">What's new</a>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/now.png" width="23%" alt="Now, the next 24 hours and the rain chart" />
   <img src="docs/screenshots/sun.png" width="23%" alt="The sun's arc and air quality" />
   <img src="docs/screenshots/details.png" width="23%" alt="Details: wind, humidity, UV, pressure, visibility, dew point, cloud and rain" />
@@ -71,7 +75,7 @@ OhanWeather needs the internet to fetch forecasts. It asks [Open-Meteo](https://
 
 You need an Android phone running **Android 10 or newer**.
 
-1. Download `OhanWeather-<version>.apk` from the [latest release](https://github.com/Nyakito/ohanweather/releases/latest) on your phone.
+1. On your phone, tap **[Download OhanWeather.apk](https://github.com/Nyakito/ohanweather/releases/latest/download/OhanWeather.apk)**. It's always the newest version.
 2. Open it, allow installs from your browser or file manager when Android asks, and tap **Install**.
 
 ## Build
