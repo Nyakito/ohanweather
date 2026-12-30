@@ -216,9 +216,9 @@ fun Pill(text: String, modifier: Modifier = Modifier, dark: Boolean = false, dan
     val bg = when { danger -> Red; dark -> Raised; else -> White }
     Box(
         modifier.press(enabled = enabled, onClick = onClick).background(bg, CircleShape).alpha(if (enabled) 1f else 0.4f)
-            .padding(horizontal = 24.dp, vertical = 15.dp),
+            .padding(horizontal = 18.dp, vertical = 15.dp),
         contentAlignment = Alignment.Center,
-    ) { Say(text, color = if (dark || danger) White else Black, weight = 500) }
+    ) { Say(text, color = if (dark || danger) White else Black, weight = 500, lines = 1) }
 }
 
 /** A choice among a few, as a row of pills; the chosen one is white. */

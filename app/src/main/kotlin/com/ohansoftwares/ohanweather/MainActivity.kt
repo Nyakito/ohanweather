@@ -15,13 +15,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var model: Model
 
     private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) model.useMyLocation() else model.problem = "Location wasn't allowed. Search for a city instead."
+        if (ok) model.useMyLocation() else model.locationRefused()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
-        model = Model(applicationContext, lifecycleScope)
+        // Debug builds only: `--ez demo true` shows a fixed set of cities and saves nothing, for screenshots.
+        model = Model(applicationContext, lifecycleScope, demo = BuildConfig.DEBUG && intent.getBooleanExtra("demo", false))
         setContent { WeatherScreen(model, onLocate = ::locate) }
     }
 
@@ -32,6 +33,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (model.place != null && (model.forecast == null || model.stale)) model.refresh()
+        model.show(model.page)
     }
 }
