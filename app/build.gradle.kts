@@ -16,8 +16,8 @@ android {
         applicationId = "com.ohansoftwares.ohanweather"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("own") {
