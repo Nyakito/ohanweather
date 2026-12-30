@@ -29,6 +29,7 @@
 - On HyperOS, alerts and widget updates only arrive if OhanWeather may start by itself. Settings shows a **Turn on Autostart** card when it can't, and **Open** takes you to the switch. Battery saver → No restrictions helps too.
 - **Rain** dots: taller is heavier, white is likely (half or more), grey is possible.
 - **Air quality** uses the US AQI scale. It turns red only when the air is very unhealthy.
+- The sliders button opens **Settings**: pick the app's name (OhanWeather, Weather, Forecast or Sky), units, the morning forecast and rain alerts.
 - Rain chance shows under an hour or a day when it's 20% or more. The dots on each day run from the week's lowest to its highest temperature.
 
 ## Roadmap

@@ -1,6 +1,11 @@
 package com.ohansoftwares.ohanweather.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -117,41 +122,8 @@ fun WeatherScreen(model: Model, onLocate: () -> Unit, askNotify: ((Boolean) -> U
         Panel(places, onClose = { if (model.places.isNotEmpty()) places = false }, title = "Places") {
             PlacePicker(model, onLocate = { onLocate(); places = false }, onDone = { places = false })
         }
-        Panel(settings, onClose = { settings = false }, title = "Settings") {
-            Caption("Temperature", Modifier.padding(start = 6.dp, bottom = 8.dp))
-            Choice(listOf(TempUnit.C, TempUnit.F), model.temp, { if (it == TempUnit.C) "°C" else "°F" }, Modifier.fillMaxWidth()) { model.chooseTemp(it) }
-            Spacer(Modifier.height(16.dp))
-            Caption("Wind, distance and rain", Modifier.padding(start = 6.dp, bottom = 8.dp))
-            Choice(listOf(SpeedUnit.KMH, SpeedUnit.MPH), model.speed, { if (it == SpeedUnit.KMH) "km/h · km · mm" else "mph · mi · in" }, Modifier.fillMaxWidth()) { model.chooseSpeed(it) }
-            Spacer(Modifier.height(22.dp))
-            Caption("Notifications", Modifier.padding(start = 6.dp, bottom = 4.dp))
-            val who = model.alertsFor
-            Switch("Morning forecast", if (model.morning) "Every day at ${clockText(LocalTime.ofSecondOfDay(model.morningAt * 60L))}" else "The day ahead, once each morning", model.morning) { on ->
-                if (on) askNotify { ok -> if (ok) model.turnMorning(true) } else model.turnMorning(false)
-            }
-            if (model.morning) Row(Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Pill("Earlier", dark = true) { model.moveMorning(-15) }
-                DotText(clockText(LocalTime.ofSecondOfDay(model.morningAt * 60L)), Modifier.weight(1f), size = 26.sp, align = TextAlign.Center)
-                Pill("Later", dark = true) { model.moveMorning(15) }
-            }
-            Switch("Rain alert", if (who != null) "When rain is about to start in $who" else "When rain is about to start where you are", model.rainAlert) { on ->
-                if (on) askNotify { ok -> if (ok) model.turnRainAlert(true) } else model.turnRainAlert(false)
-            }
-            if ((model.morning || model.rainAlert) && model.autostart == false) {
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth().background(Raised, androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Say("Turn on Autostart", size = 15.sp, weight = 500)
-                        Say("HyperOS holds these back until OhanWeather may start by itself", size = 13.sp, color = Grey)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Pill("Open") { model.openAutostart() }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Say("Forecasts and air quality come from Open-Meteo.com. Only the place's latitude and longitude are sent.", size = 13.sp, color = Faint)
-            Spacer(Modifier.height(16.dp))
-            Pill("Done", Modifier.fillMaxWidth()) { settings = false }
+        AnimatedVisibility(settings, enter = slideInHorizontally { it / 3 } + fadeIn(), exit = slideOutHorizontally { it / 3 } + fadeOut()) {
+            SettingsScreen(model, askNotify) { settings = false }
         }
     }
 }
@@ -208,17 +180,6 @@ private fun Spinner(modifier: Modifier, spinning: Boolean, progress: Float) {
 
 /** What a shared place's page has instead of the usual buttons. */
 private class Visit(val close: () -> Unit, val save: () -> Unit)
-
-@Composable
-private fun Switch(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().press(title, sink = 0.98f) { onChange(!on) }.padding(start = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Say(title, size = 16.sp)
-            Say(detail, size = 13.sp, color = Grey)
-        }
-        Toggle(on, onChange = onChange)
-    }
-}
 
 @Composable
 private fun Main(model: Model, c: City, f: Forecast, active: Boolean, index: Int, onPlaces: () -> Unit, onSettings: () -> Unit, visit: Visit? = null) {
@@ -439,7 +400,7 @@ private fun SunCard(today: Day, tomorrow: Day?, clock: LocalDateTime, modifier: 
     }
 }
 
-private fun clockText(t: LocalTime) = "%02d:%02d".format(t.hour, t.minute)
+internal fun clockText(t: LocalTime) = "%02d:%02d".format(t.hour, t.minute)
 private fun until(a: LocalTime, b: LocalTime): String {
     val d = Duration.between(a, b)
     return if (d.toHours() > 0) "${d.toHours()} h ${d.toMinutesPart()} min" else "${d.toMinutes().coerceAtLeast(1)} min"

@@ -83,7 +83,7 @@ object Alerts {
     }
 
     private fun opener(c: Context) = PendingIntent.getActivity(
-        c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
+        c, 0, Intent(c, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
     )
 
     private fun post(c: Context, id: Int, channel: String, title: String, text: String) {

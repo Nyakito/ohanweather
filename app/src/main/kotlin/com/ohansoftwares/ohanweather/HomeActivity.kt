@@ -27,7 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MainActivity : ComponentActivity() {
+class HomeActivity : ComponentActivity() {
     private lateinit var model: Model
     private var notifyThen: ((Boolean) -> Unit)? = null
 
@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
         setContent { AndroidView({ frame }, Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF3A3A3D))) }
         lifecycleScope.launch {
             val f = withContext(Dispatchers.IO) { runCatching { OpenMeteo.parseForecast(Store.get(OpenMeteo.forecastUrl(lisbon.lat, lisbon.lon))) }.getOrNull() }
-            val me = this@MainActivity
+            val me = this@HomeActivity
             val d = resources.displayMetrics.density
             val column = LinearLayout(me).apply { orientation = LinearLayout.VERTICAL; setPadding((16 * d).toInt(), (220 * d).toInt(), (16 * d).toInt(), 0) }
             val full = Widgets.fill(me, RemoteViews(packageName, R.layout.widget), lisbon, f, Store.temp(me), full = true)
@@ -96,5 +96,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::model.isInitialized) { model.show(model.page); model.recheck() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) AppName.apply(this)
     }
 }

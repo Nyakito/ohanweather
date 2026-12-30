@@ -66,7 +66,7 @@ object Widgets {
     }
 
     fun fill(c: Context, v: RemoteViews, p: Place?, f: Forecast?, u: TempUnit, full: Boolean): RemoteViews {
-        val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(c, 0, Intent(c, HomeActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         v.setOnClickPendingIntent(R.id.root, open)
         if (p == null || f == null) {
             v.setTextViewText(R.id.place, "OhanWeather")
